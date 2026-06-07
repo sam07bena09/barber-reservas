@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="author" content="samudevcol">
+    <title>Mero Lindo | Barbería a Domicilio Premium</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: { primary: '#111827', secondary: '#4B5563', accent: '#3B82F6', surface: '#F9FAFB' },
+                    boxShadow: { 'premium': '0 10px 40px -10px rgba(0,0,0,0.08)', 'floating': '0 20px 40px -10px rgba(0,0,0,0.12)' }
+                }
+            }
+        }
+    </script>
+    
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/framer-motion@10.16.4/dist/framer-motion.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body { background-color: #FAFAFA; color: #111827; overflow-x: hidden; }
+        .glass { background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.5); }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .tilt-card { transition: transform 0.1s ease; transform-style: preserve-3d; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const { motion, AnimatePresence } = window.Motion;
+
+        // ==========================================
+        // 1. MOTOR DE BASE DE DATOS LOCAL (ORM)
+        // ==========================================
+        const defaultData = {
+            services: [
+                { id: 1, name: 'Corte Premium', desc: 'Asesoría de imagen, lavado y peinado.', duration: 45, price: 45000, img: 'https://images.unsplash.com/photo-1599351431202-1e0f0137899a?auto=format&fit=crop&w=500&q=80' },
+                { id: 2, name: 'Barba Ritual', desc: 'Perfilado con toalla caliente y masajes.', duration: 30, price: 30000, img: 'https://images.unsplash.com/photo-1621605815971-fbc98d665033?auto=format&fit=crop&w=500&q=80' },
+                { id: 3, name: 'Combo Mero Lindo', desc: 'Corte Premium + Barba Ritual + Limpieza.', duration: 90, price: 70000, img: 'https://images.unsplash.com/photo-1503951914875-452162b0f3f1?auto=format&fit=crop&w=500&q=80' }
+            ],
+            pros: [
+                { id: 1, name: 'Carlos Mendoza', spec: 'Cortes Fade & Clásicos', rating: 4.9, exp: '8 años', img: 'https://images.unsplash.com/photo-1618077360395-f3068be8e001?auto=format&fit=crop&w=200&q=80' },
+                { id: 2, name: 'David Silva', spec: 'Colorimetría y Barbas', rating: 4.8, exp: '5 años', img: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&q=80' }
+            ],
+            reservations: [] // Inicia vacío en producción
+        };
+
+        const DB = {
+            get: (table) => JSON.parse(localStorage.getItem(`ml_${table}`)) || defaultData[table],
+            set: (table, data) => localStorage.setItem(`ml_${table}`, JSON.stringify(data)),
+            insert: (table, item) => {
+                const data = DB.get(table);
+                const newItem = { ...item, id: Date.now() };
+                DB.set(table, [...data, newItem]);
+                return newItem;
+            },
+            delete: (table, id) => {
+                const data = DB.get(table).filter(i => i.id !== id);
+                DB.set(table, data);
+            }
+        };
+
+        // Exportador CSV
+        const exportToCSV = (filename, rows) => {
+            if(!rows || !rows.length) return;
+            const separator = ',';
+            const keys = Object.keys(rows[0]);
+            const csvContent = keys.join(separator) + '\n' +
+                rows.map(row => keys.map(k => `"${(row[k] !== null ? row[k] : '').toString().replace(/"/g, '""')}"`).join(separator)).join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.setAttribute('download', `${filename}_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        };
+
+        // ==========================================
+        // 2. UI KIT COMPONENTES
+        // ==========================================
+        const Icon = ({ name, size = 24, className = "" }) => {
+            const iconRef = useRef(null);
+            useEffect(() => {
+                if (iconRef.current) lucide.createIcons({ icons: { [name]: lucide.icons[name] }, nameAttr: 'data-lucide', attrs: { class: className, width: size, height: size } });
+            }, [name, size, className]);
+            return <i ref={iconRef} data-lucide={name}></i>;
+        };
+
+        const Button = ({ children, onClick, variant = 'primary', className = '', type = 'button' }) => {
+            const base = "px-6 py-3 rounded-xl font-medium transition-all flex items-center justify-center gap-2";
+            const variants = {
+                primary: "bg-primary text-white hover:bg-gray-800 shadow-lg transform hover:-translate-y-0.5",
+                secondary: "bg-white text-primary border border-gray-200 hover:bg-gray-50",
+                danger: "bg-red-50 text-red-600 hover:bg-red-100",
+                ghost: "bg-transparent text-gray-500 hover:text-primary hover:bg-gray-100"
+            };
+            return <motion.button whileTap={{ scale: 0.98 }} type={type} onClick={onClick} className={`${base} ${variants[variant]} ${className}`}>{children}</motion.button>;
+        };
+
+        const TiltCard = ({ children, className = "", onClick }) => {
+            const [style, setStyle] = useState({});
+            const handleMouseMove = (e) => {
+                const rect = e.target.getBoundingClientRect();
+                const x = e.clientX - rect.left; const y = e.clientY - rect.top;
+                const centerX = rect.width / 2; const centerY = rect.height / 2;
+                setStyle({ transform: `perspective(1000px) rotateX(${((y - centerY) / centerY) * -5}deg) rotateY(${((x - centerX) / centerX) * 5}deg)` });
+            };
+            return (
+                <div className={`tilt-card cursor-pointer bg-white rounded-2xl shadow-premium border border-gray-100 overflow-hidden ${className}`}
+                     onMouseMove={handleMouseMove} onMouseLeave={() => setStyle({ transform: `perspective(1000px) rotateX(0deg) rotateY(0deg)` })} style={style} onClick={onClick}>
+                    {children}
+                </div>
+            );
+        };
+
+        const Toast = ({ message }) => (
+            <AnimatePresence>
+                {message && (
+                    <motion.div initial={{ y: 50, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 50, opacity: 0 }} 
+                                className="fixed bottom-6 right-6 bg-gray-900 text-white px-6 py-4 rounded-xl shadow-floating z-[200] flex items-center gap-3 font-medium">
+                        <Icon name="check-circle" size={20} className="text-green-400" /> {message}
+                    </motion.div>
+                )}
+            </AnimatePresence>
+        );
+
+        // ==========================================
+        // 3. FLUJO DE RESERVAS DINÁMICO (5 PASOS)
+        // ==========================================
+        const BookingFlow = ({ onComplete }) => {
+            const [step, setStep] = useState(1);
+            const [reservation, setReservation] = useState({ service: null, pro: null, date: '', time: '', client: { name: '', email: '', phone: '', address: '' } });
+            
+            // Cargar datos dinámicamente de la base de datos
+            const availableServices = DB.get('services');
+            const availablePros = DB.get('pros');
+            const timeSlots = ['09:00', '10:00', '11:00', '14:00', '15:00', '16:00', '17:00'];
+
+            const nextStep = () => setStep(s => s + 1);
+            const prevStep = () => setStep(s => s - 1);
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                const newRes = { ...reservation, status: 'Confirmada' };
+                const savedRes = DB.insert('reservations', newRes);
+                setReservation(savedRes); // Actualiza con el ID generado
+                nextStep(); // Va al paso 5 (Éxito)
+            };
+
+            return (
+                <div className="max-w-4xl mx-auto py-12 px-4 min-h-[60vh]">
+                    {/* Stepper Indicator */}
+                    <div className="flex items-center justify-between mb-12 relative">
+                        <div className="absolute left-0 top-1/2 w-full h-1 bg-gray-200 -z-10 transform -translate-y-1/2 rounded-full"></div>
+                        <div className="absolute left-0 top-1/2 h-1 bg-primary -z-10 transform -translate-y-1/2 rounded-full transition-all duration-500" style={{ width: `${((step - 1) / 4) * 100}%` }}></div>
+                        {[1, 2, 3, 4, 5].map(i => (
+                            <div key={i} className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm transition-colors duration-300 ${step >= i ? 'bg-primary text-white shadow-lg' : 'bg-white text-gray-400 border border-gray-200'}`}>
+                                {step > i ? <Icon name="check" size={18} /> : i}
+                            </div>
+                        ))}
+                    </div>
+
+                    <AnimatePresence mode="wait">
+                        {/* PASO 1: SERVICIO */}
+                        {step === 1 && (
+                            <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+                                <h2 className="text-3xl font-bold mb-8 text-center tracking-tight">Selecciona un Servicio</h2>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                    {availableServices.map(srv => (
+                                        <TiltCard key={srv.id} onClick={() => { setReservation({ ...reservation, service: srv }); nextStep(); }}>
+                                            <div className="h-48 overflow-hidden"><img src={srv.img} className="w-full h-full object-cover" /></div>
+                                            <div className="p-6">
+                                                <h3 className="text-xl font-bold mb-2">{srv.name}</h3>
+                                                <p className="text-gray-500 text-sm mb-4 line-clamp-2">{srv.desc}</p>
+                                                <div className="flex justify-between items-center text-sm font-medium">
+                                                    <span className="flex items-center text-gray-500"><Icon name="clock" size={16} className="mr-1"/> {srv.duration} min</span>
+                                                    <span className="text-primary text-lg">${parseInt(srv.price).toLocaleString()}</span>
+                                                </div>
+                                            </div>
+                                        </TiltCard>
+                                    ))}
+                                </div>
+                            </motion.div>
+                        )}
+
+                        {/* PASO 2: PROFESIONAL */}
+                        {step === 2 && (
+                            <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+                                <h2 className="text-3xl font-bold mb-8 text-center tracking-tight">Elige a tu Profesional</h2>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    {availablePros.map(pro => (
+                                        <TiltCard key={pro.id} className="flex flex-row items-center p-6" onClick={() => { setReservation({ ...reservation, pro }); nextStep(); }}>
+                                            <img src={pro.img} className="w-24 h-24 rounded-full object-cover shadow-md mr-6" />
+                                            <div>
+                                                <h3 className="text-xl font-bold">{pro.name}</h3>
+                                                <p className="text-accent text-sm font-medium mb-2">{pro.spec}</p>
+                                                <div className="flex gap-4 text-sm text-gray-500">
+                                                    <span className="flex items-center"><Icon name="star" size={16} className="text-yellow-400 mr-1"/> {pro.rating}</span>
+                                                    <span className="flex items-center"><Icon name="briefcase" size={16} className="mr-1"/> {pro.exp || 'Experto'}</span>
+                                                </div>
+                                            </div>
+                                        </TiltCard>
+                                    ))}
+                                </div>
+                                <div className="mt-8 text-center"><Button variant="ghost" onClick={prevStep}>Volver</Button></div>
+                            </motion.div>
+                        )}
+
+                        {/* PASO 3: FECHA Y HORA */}
+                        {step === 3 && (
+                            <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+                                <h2 className="text-3xl font-bold mb-8 text-center tracking-tight">Fecha y Hora</h2>
+                                <div className="bg-white rounded-3xl p-8 shadow-premium border border-gray-100 max-w-2xl mx-auto">
+                                    <div className="mb-8">
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">Selecciona una fecha</label>
+                                        <input type="date" className="w-full border border-gray-200 rounded-xl p-3 focus:ring-2 focus:ring-primary outline-none bg-gray-50" 
+                                               value={reservation.date} onChange={e => setReservation({...reservation, date: e.target.value})} />
+                                    </div>
+                                    {reservation.date && (
+                                        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                                            <label className="block text-sm font-medium text-gray-700 mb-4">Horarios disponibles</label>
+                                            <div className="grid grid-cols-3 md:grid-cols-4 gap-3">
+                                                {timeSlots.map(time => (
+                                                    <button key={time} onClick={() => { setReservation({...reservation, time}); nextStep(); }}
+                                                        className="py-3 border border-gray-200 rounded-xl hover:border-primary hover:text-primary transition-colors font-medium">
+                                                        {time}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </div>
+                                <div className="mt-8 text-center"><Button variant="ghost" onClick={prevStep}>Volver</Button></div>
+                            </motion.div>
+                        )}
+
+                        {/* PASO 4: DATOS DEL CLIENTE */}
+                        {step === 4 && (
+                            <motion.div key="step4" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+                                <h2 className="text-3xl font-bold mb-8 text-center tracking-tight">Tus Datos</h2>
+                                <div className="bg-white rounded-3xl p-8 shadow-premium border border-gray-100 max-w-2xl mx-auto">
+                                    <form onSubmit={handleSubmit} className="space-y-4">
+                                        <div><label className="text-sm font-medium text-gray-700">Nombre completo</label><input required type="text" className="w-full mt-1 border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-primary" value={reservation.client.name} onChange={e=>setReservation({...reservation, client: {...reservation.client, name: e.target.value}})}/></div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div><label className="text-sm font-medium text-gray-700">Teléfono</label><input required type="tel" className="w-full mt-1 border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-primary" value={reservation.client.phone} onChange={e=>setReservation({...reservation, client: {...reservation.client, phone: e.target.value}})}/></div>
+                                            <div><label className="text-sm font-medium text-gray-700">Email (Gmail)</label><input required type="email" className="w-full mt-1 border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-primary" value={reservation.client.email} onChange={e=>setReservation({...reservation, client: {...reservation.client, email: e.target.value}})}/></div>
+                                        </div>
+                                        <div><label className="text-sm font-medium text-gray-700">Dirección del servicio</label><input required type="text" className="w-full mt-1 border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-primary" value={reservation.client.address} onChange={e=>setReservation({...reservation, client: {...reservation.client, address: e.target.value}})}/></div>
+                                        
+                                        <div className="pt-6 flex justify-between items-center">
+                                            <Button variant="ghost" onClick={prevStep}>Volver</Button>
+                                            <Button type="submit">Confirmar y Guardar Reserva</Button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </motion.div>
+                        )}
+
+                        {/* PASO 5: ÉXITO */}
+                        {step === 5 && (
+                            <motion.div key="step5" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-center py-12">
+                                <div className="w-24 h-24 bg-green-100 text-green-500 rounded-full flex items-center justify-center mx-auto mb-6">
+                                    <Icon name="check-circle" size={48} />
+                                </div>
+                                <h2 className="text-4xl font-bold mb-4 tracking-tight">¡Reserva Exitosa!</h2>
+                                <p className="text-gray-500 mb-8 max-w-md mx-auto">Hemos guardado tu reserva en nuestra base de datos. Tu profesional {reservation.pro.name} estará en <b>{reservation.client.address}</b> el {reservation.date} a las {reservation.time}.</p>
+                                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 inline-block text-left mb-8">
+                                    <p className="font-medium text-gray-800 mb-2">Orden #{reservation.id.toString().slice(-4)}</p>
+                                    <p className="text-sm text-gray-600">• Servicio: {reservation.service.name} (${parseInt(reservation.service.price).toLocaleString()})</p>
+                                    <p className="text-sm text-gray-600">• Cliente: {reservation.client.name} ({reservation.client.phone})</p>
+                                </div><br/>
+                                <Button onClick={() => onComplete()} className="mx-auto">Ir a mi Panel de Cliente</Button>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </div>
+            );
+        };
+
+        // ==========================================
+        // 4. PANEL DE ADMINISTRADOR (CRUD COMPLETO)
+        // ==========================================
+        const DashboardAdmin = ({ onLogout, showToast }) => {
+            const [adminTab, setAdminTab] = useState('Overview');
+            const [reservations, setReservations] = useState(DB.get('reservations'));
+            const [services, setServices] = useState(DB.get('services'));
+            const [pros, setPros] = useState(DB.get('pros'));
+
+            const [showModal, setShowModal] = useState(false);
+            const [modalType, setModalType] = useState(''); 
+            const [formData, setFormData] = useState({});
+
+            const handleExport = () => {
+                if(reservations.length === 0) return showToast("No hay reservas para exportar");
+                const flatData = reservations.map(r => ({
+                    ID: r.id, Cliente: r.client.name, Email: r.client.email, Telefono: r.client.phone, Direccion: r.client.address,
+                    Servicio: r.service.name, Valor: r.service.price, Profesional: r.pro.name, Fecha: r.date, Hora: r.time, Estado: r.status
+                }));
+                exportToCSV('MeroLindo_BD_Reservas', flatData);
+                showToast("Base de datos exportada a CSV/Excel");
+            };
+
+            const handleDelete = (table, id) => {
+                if(confirm('¿Eliminar este registro permanentemente?')){
+                    DB.delete(table, id);
+                    if(table === 'services') setServices(DB.get('services'));
+                    if(table === 'pros') setPros(DB.get('pros'));
+                    if(table === 'reservations') setReservations(DB.get('reservations'));
+                    showToast("Registro eliminado");
+                }
+            };
+
+            const handleSave = (e) => {
+                e.preventDefault();
+                const table = modalType === 'service' ? 'services' : 'pros';
+                DB.insert(table, formData);
+                if(table === 'services') setServices(DB.get('services'));
+                if(table === 'pros') setPros(DB.get('pros'));
+                setShowModal(false); setFormData({});
+                showToast("Registro añadido a la base de datos");
+            };
+
+            const totalIngresos = reservations.reduce((s, r) => s + parseInt(r.service.price), 0);
+
+            const metrics = [
+                { label: 'Ingresos Totales', val: `$${totalIngresos.toLocaleString()}`, icon: 'dollar-sign' },
+                { label: 'Reservas Totales', val: reservations.length, icon: 'calendar' },
+                { label: 'Servicios Activos', val: services.length, icon: 'scissors' },
+                { label: 'Profesionales', val: pros.length, icon: 'users' }
+            ];
+
+            return (
+                <div className="flex h-screen bg-gray-50 font-sans">
+                    {/* Sidebar */}
+                    <div className="w-64 bg-white border-r border-gray-200 flex flex-col">
+                        <div className="p-6 flex items-center gap-3">
+                            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center"><Icon name="shield" size={16} className="text-white"/></div>
+                            <span className="font-bold text-xl tracking-tight">Mero Admin</span>
+                        </div>
+                        <nav className="flex-1 px-4 space-y-1">
+                            {['Overview', 'Reservas', 'Profesionales', 'Servicios'].map(item => (
+                                <button key={item} onClick={() => setAdminTab(item)} className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${adminTab === item ? 'bg-gray-100 text-primary' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'}`}>
+                                    <Icon name={item === 'Overview' ? 'layout-dashboard' : item==='Reservas' ? 'calendar-days' : item==='Profesionales' ? 'users' : 'scissors'} size={18}/> {item}
+                                </button>
+                            ))}
+                        </nav>
+                        <div className="p-4 border-t border-gray-200">
+                            <button onClick={onLogout} className="flex items-center gap-3 px-3 py-2 text-sm font-medium text-gray-500 hover:text-red-600 w-full rounded-lg hover:bg-red-50">
+                                <Icon name="log-out" size={18}/> Salir al Sitio Público
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Main Content */}
+                    <div className="flex-1 overflow-auto p-10 relative">
+                        <header className="flex justify-between items-center mb-10">
+                            <div><h1 className="text-2xl font-bold">{adminTab}</h1></div>
+                            <div className="flex gap-4">
+                                <Button variant="secondary" onClick={handleExport} className="!py-2"><Icon name="download" size={16}/> Exportar Datos</Button>
+                                {adminTab === 'Servicios' && <Button onClick={() => {setModalType('service'); setShowModal(true);}} className="!py-2"><Icon name="plus" size={16}/> Añadir Servicio</Button>}
+                                {adminTab === 'Profesionales' && <Button onClick={() => {setModalType('pro'); setShowModal(true);}} className="!py-2"><Icon name="plus" size={16}/> Añadir Pro</Button>}
+                            </div>
+                        </header>
+
+                        {adminTab === 'Overview' && (
+                            <div className="grid grid-cols-4 gap-6 mb-10">
+                                {metrics.map(m => (
+                                    <div key={m.label} className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm flex flex-col">
+                                        <div className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-gray-600 mb-4"><Icon name={m.icon} size={20}/></div>
+                                        <h3 className="text-gray-500 text-sm font-medium">{m.label}</h3>
+                                        <p className="text-2xl font-bold text-gray-900 mt-1">{m.val}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {(adminTab === 'Overview' || adminTab === 'Reservas') && (
+                            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                                <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50/50">
+                                    <h2 className="font-semibold text-gray-800">Base de Datos: Reservas</h2>
+                                </div>
+                                {reservations.length === 0 ? (
+                                    <div className="p-12 text-center text-gray-500">
+                                        <Icon name="inbox" size={48} className="mx-auto text-gray-300 mb-4"/>
+                                        <p>No se han realizado reservas aún.</p>
+                                    </div>
+                                ) : (
+                                    <table className="w-full text-left">
+                                        <thead>
+                                            <tr className="text-xs text-gray-400 uppercase border-b border-gray-100">
+                                                <th className="px-6 py-4">ID</th><th className="px-6 py-4">Cliente</th><th className="px-6 py-4">Servicio</th><th className="px-6 py-4">Profesional</th><th className="px-6 py-4">Fecha</th><th className="px-6 py-4">Acción</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="text-sm">
+                                            {reservations.map(res => (
+                                                <tr key={res.id} className="border-b border-gray-50">
+                                                    <td className="px-6 py-4 text-gray-400">#{res.id.toString().slice(-4)}</td>
+                                                    <td className="px-6 py-4 font-medium">{res.client.name} <br/><span className="text-xs text-gray-400">{res.client.phone}</span></td>
+                                                    <td className="px-6 py-4">{res.service.name} <br/><span className="text-xs text-green-600">${parseInt(res.service.price).toLocaleString()}</span></td>
+                                                    <td className="px-6 py-4">{res.pro.name}</td>
+                                                    <td className="px-6 py-4">{res.date} {res.time}</td>
+                                                    <td className="px-6 py-4"><button onClick={() => handleDelete('reservations', res.id)} className="text-red-500 hover:text-red-700 font-bold"><Icon name="trash" size={16}/></button></td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                )}
+                            </div>
+                        )}
+
+                        {adminTab === 'Servicios' && (
+                            <div className="grid grid-cols-3 gap-6">
+                                {services.map(srv => (
+                                    <div key={srv.id} className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm relative group">
+                                        <button onClick={() => handleDelete('services', srv.id)} className="absolute top-2 right-2 bg-red-100 text-red-600 p-2 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"><Icon name="trash" size={16}/></button>
+                                        <img src={srv.img} className="w-full h-32 object-cover rounded-xl mb-4" />
+                                        <h4 className="font-bold">{srv.name}</h4>
+                                        <p className="text-accent text-sm font-medium">${parseInt(srv.price).toLocaleString()}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {adminTab === 'Profesionales' && (
+                            <div className="grid grid-cols-3 gap-6">
+                                {pros.map(pro => (
+                                    <div key={pro.id} className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm relative group text-center">
+                                        <button onClick={() => handleDelete('pros', pro.id)} className="absolute top-2 right-2 bg-red-100 text-red-600 p-2 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"><Icon name="trash" size={16}/></button>
+                                        <img src={pro.img} className="w-24 h-24 object-cover rounded-full mx-auto mb-4" />
+                                        <h4 className="font-bold">{pro.name}</h4>
+                                        <p className="text-gray-500 text-sm">{pro.spec}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Modal Genérico CRUD */}
+                        <AnimatePresence>
+                            {showModal && (
+                                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-primary/40 backdrop-blur-sm">
+                                    <div className="bg-white rounded-3xl p-8 max-w-md w-full relative">
+                                        <div className="absolute top-4 right-4 cursor-pointer" onClick={() => setShowModal(false)}><Icon name="x"/></div>
+                                        <h2 className="text-2xl font-bold mb-6">Nuevo {modalType === 'service' ? 'Servicio' : 'Profesional'}</h2>
+                                        <form onSubmit={handleSave} className="space-y-4">
+                                            <div><label className="text-sm font-medium">Nombre</label><input required className="w-full border p-3 rounded-xl mt-1" onChange={e=>setFormData({...formData, name: e.target.value})}/></div>
+                                            {modalType === 'service' ? (
+                                                <>
+                                                    <div><label className="text-sm font-medium">Descripción</label><input required className="w-full border p-3 rounded-xl mt-1" onChange={e=>setFormData({...formData, desc: e.target.value})}/></div>
+                                                    <div><label className="text-sm font-medium">Precio ($)</label><input required type="number" className="w-full border p-3 rounded-xl mt-1" onChange={e=>setFormData({...formData, price: parseInt(e.target.value)})}/></div>
+                                                    <div><label className="text-sm font-medium">URL Imagen</label><input required className="w-full border p-3 rounded-xl mt-1" onChange={e=>setFormData({...formData, img: e.target.value})}/></div>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <div><label className="text-sm font-medium">Especialidad</label><input required className="w-full border p-3 rounded-xl mt-1" onChange={e=>setFormData({...formData, spec: e.target.value})}/></div>
+                                                    <div><label className="text-sm font-medium">URL Foto</label><input required className="w-full border p-3 rounded-xl mt-1" onChange={e=>setFormData({...formData, img: e.target.value})}/></div>
+                                                </>
+                                            )}
+                                            <Button type="submit" className="w-full mt-4">Guardar Registro</Button>
+                                        </form>
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
+                </div>
+            );
+        };
+
+        // ==========================================
+        // 5. PANEL DE CLIENTE
+        // ==========================================
+        const DashboardClient = ({ onLogout }) => {
+            const myReservations = DB.get('reservations');
+            return (
+                <div className="max-w-6xl mx-auto py-10 px-4 min-h-[70vh]">
+                    <div className="flex justify-between items-end mb-8 border-b border-gray-200 pb-8">
+                        <div>
+                            <h1 className="text-3xl font-bold tracking-tight">Mi Panel</h1>
+                            <p className="text-gray-500">Tus reservas activas</p>
+                        </div>
+                        <Button variant="ghost" onClick={onLogout}><Icon name="log-out" size={18}/> Salir</Button>
+                    </div>
+                    
+                    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="grid gap-6">
+                        {myReservations.length === 0 ? (
+                            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-12 text-center flex flex-col items-center">
+                                <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mb-6 text-gray-400"><Icon name="calendar-x-2" size={40} /></div>
+                                <h3 className="text-xl font-bold text-gray-900 mb-2">No tienes reservas activas</h3>
+                                <p className="text-gray-500 mb-8 max-w-sm">Aún no has programado ningún servicio.</p>
+                            </div>
+                        ) : (
+                            myReservations.map(res => (
+                                <div key={res.id} className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
+                                    <div className="flex items-center gap-6">
+                                        <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-2xl flex flex-col items-center justify-center"><Icon name="calendar-check" size={28} /></div>
+                                        <div>
+                                            <span className="inline-block px-3 py-1 bg-green-50 text-green-600 text-xs font-bold rounded-full mb-2">{res.status}</span>
+                                            <h3 className="font-bold text-lg">{res.service.name}</h3>
+                                            <p className="text-sm text-gray-500 flex items-center gap-2"><Icon name="clock" size={14}/> {res.date} a las {res.time} • Con {res.pro.name}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </motion.div>
+                </div>
+            );
+        };
+
+        // ==========================================
+        // 6. APLICACIÓN PRINCIPAL Y ENRUTAMIENTO
+        // ==========================================
+        const App = () => {
+            const [view, setView] = useState(() => new URLSearchParams(window.location.search).get('panel') === 'admin' ? 'admin' : 'home');
+            const [showAdminLogin, setShowAdminLogin] = useState(false);
+            const [adminCreds, setAdminCreds] = useState({ email: '', password: '' });
+            const [toastMsg, setToastMsg] = useState(null);
+            let toastTimeout = useRef(null);
+
+            const showToast = (msg) => {
+                setToastMsg(msg);
+                if(toastTimeout.current) clearTimeout(toastTimeout.current);
+                toastTimeout.current = setTimeout(() => setToastMsg(null), 3000);
+            };
+
+            useEffect(() => {
+                const url = new URL(window.location);
+                if (view === 'admin') url.searchParams.set('panel', 'admin');
+                else url.searchParams.delete('panel');
+                window.history.pushState({}, '', url);
+            }, [view]);
+
+            const handleAdminLogin = (e) => {
+                e.preventDefault();
+                if (adminCreds.email === 'admin@merolindo.com' && adminCreds.password === '1081282777') {
+                    setShowAdminLogin(false); setView('admin'); showToast("Conexión segura establecida.");
+                } else showToast("Credenciales incorrectas.");
+            };
+
+            if (view === 'admin') return <DashboardAdmin onLogout={() => setView('home')} showToast={showToast} />;
+
+            return (
+                <div className="min-h-screen flex flex-col">
+                    <Toast message={toastMsg} />
+                    
+                    <header className="glass sticky top-0 z-50">
+                        <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
+                            <div className="flex items-center gap-2 cursor-pointer" onClick={() => setView('home')}>
+                                <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center"><Icon name="scissors" size={16} className="text-white" /></div>
+                                <span className="font-bold text-xl">Mero Lindo</span>
+                            </div>
+                            <nav className="hidden md:flex gap-8 text-sm font-medium text-gray-600">
+                                <span className="hover:text-primary cursor-pointer" onClick={()=>setView('home')}>Catálogo</span>
+                                <span className="hover:text-primary cursor-pointer" onClick={()=>setView('client')}>Mi Panel</span>
+                            </nav>
+                            <div className="flex gap-4 items-center">
+                                <div onClick={() => setShowAdminLogin(true)} className="w-10 h-10 rounded-full overflow-hidden cursor-pointer border-2 border-gray-200 hover:border-primary transition-all" title="Ingreso al sistema">
+                                    <img src="https://cdn-icons-png.freepik.com/512/8345/8345328.png" alt="Avatar" className="w-full h-full object-cover" />
+                                </div>
+                                <Button onClick={() => setView('booking')} className="hidden sm:flex">Reservar Ahora</Button>
+                            </div>
+                        </div>
+                    </header>
+                    
+                    <main className="flex-grow">
+                        <AnimatePresence mode="wait">
+                            {view === 'home' && (
+                                <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                                    <section className="py-32 px-6 text-center max-w-4xl mx-auto relative">
+                                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-blue-50 rounded-full blur-3xl -z-10 opacity-60"></div>
+                                        <h1 className="text-6xl font-black mb-6 text-primary leading-tight">Tu estilo impecable,<br/>sin salir de casa.</h1>
+                                        <p className="text-xl text-gray-500 mb-10">Selecciona tu servicio, elige a tu profesional favorito y nosotros nos encargamos del resto.</p>
+                                        <Button onClick={() => setView('booking')} className="mx-auto text-lg !px-8 !py-4 rounded-2xl">Agendar Cita Ahora</Button>
+                                    </section>
+                                    <section className="py-20 bg-white">
+                                        <div className="max-w-7xl mx-auto px-6">
+                                            <h2 className="text-3xl font-bold text-center mb-12">Catálogo Premium</h2>
+                                            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                                                {DB.get('services').map(srv => (
+                                                    <div key={srv.id} className="group cursor-pointer" onClick={() => setView('booking')}>
+                                                        <div className="overflow-hidden rounded-2xl mb-4 relative">
+                                                            <div className="absolute inset-0 bg-primary/20 group-hover:bg-transparent transition-colors z-10 flex items-center justify-center opacity-0 group-hover:opacity-100"><span className="bg-white px-4 py-2 rounded-lg font-bold shadow-lg">Agendar</span></div>
+                                                            <img src={srv.img} className="w-full h-64 object-cover transform group-hover:scale-105 transition-transform duration-700" />
+                                                        </div>
+                                                        <h3 className="text-xl font-bold">{srv.name}</h3>
+                                                        <p className="text-gray-500 text-sm">{srv.desc}</p>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </section>
+                                </motion.div>
+                            )}
+                            
+                            {view === 'booking' && (
+                                <motion.div key="booking" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                                    <BookingFlow onComplete={() => { showToast("Reserva procesada con éxito"); setView('client'); }} />
+                                </motion.div>
+                            )}
+
+                            {view === 'client' && (
+                                <motion.div key="client" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                                    <DashboardClient onLogout={() => setView('home')} />
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </main>
+
+                    <footer className="bg-white border-t border-gray-100 py-12 mt-20">
+                        <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 md:grid-cols-4 gap-8">
+                            <div><span className="font-bold text-xl mb-4 block">Mero Lindo</span><p className="text-sm text-gray-500">Barbería premium a domicilio.</p></div>
+                            <div><h4 className="font-bold mb-4">Empresa</h4><ul className="text-sm text-gray-500 space-y-2"><li>Servicios</li></ul></div>
+                        </div>
+                    </footer>
+
+                    {/* Modal Login Admin */}
+                    {showAdminLogin && (
+                        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-primary/40 backdrop-blur-sm p-4">
+                            <div className="bg-white rounded-3xl p-8 max-w-md w-full relative shadow-floating">
+                                <div className="absolute top-4 right-4 cursor-pointer text-gray-400 hover:text-gray-900" onClick={() => setShowAdminLogin(false)}><Icon name="x"/></div>
+                                <div className="w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center mb-6"><Icon name="user" size={24} className="text-gray-800"/></div>
+                                <h2 className="text-2xl font-bold mb-2">Acceso Admin</h2>
+                                <p className="text-gray-500 text-sm mb-6">Ingresa tus credenciales para administrar.</p>
+                                <form onSubmit={handleAdminLogin} className="space-y-4">
+                                    <input type="email" required className="w-full border border-gray-200 p-3 rounded-xl focus:border-primary outline-none" placeholder="admin@merolindo.com" value={adminCreds.email} onChange={e=>setAdminCreds({...adminCreds, email: e.target.value})}/>
+                                    <input type="password" required className="w-full border border-gray-200 p-3 rounded-xl focus:border-primary outline-none" placeholder="Contraseña" value={adminCreds.password} onChange={e=>setAdminCreds({...adminCreds, password: e.target.value})}/>
+                                    <Button type="submit" className="w-full">Ingresar al Panel</Button>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
